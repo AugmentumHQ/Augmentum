@@ -981,7 +981,6 @@ volumes:
   # core: the streaming images install in-app as add-ons, and an in-app
   # install can't add an overlay.
   game_stream_worlds:
-    name: augmentum_game_stream_worlds
   # Per-user emulator save volume. Layout under the mount root:
   #   /<user_id>/<emulator>/<emulator's native config dir contents>
   # e.g. /<user_id>/dolphin/Config/Dolphin.ini, .../GC/<memcards>,
@@ -989,4 +988,3 @@ volumes:
   # The runtime layer bind-mounts the per-user dir over each emulator's
   # default config path inside the container.
   game_stream_emulator_saves:
-    name: augmentum_game_stream_emulator_saves

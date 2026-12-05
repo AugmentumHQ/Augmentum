@@ -507,8 +507,8 @@ if defined EXISTING (
 :: vision-capable (their mmproj makes the slot the captioner); SmolLM2 is
 :: text-only (CPU tier).
 set "CLF_DEFAULT=1"
-if defined GPU_NAME if !GPU_VRAM_MB! GEQ 10000 set "CLF_DEFAULT=3"
-if defined GPU_NAME if !GPU_VRAM_MB! GEQ 5000 if !GPU_VRAM_MB! LSS 10000 set "CLF_DEFAULT=2"
+if defined NEEDS_GPU if !GPU_VRAM_MB! GEQ 10000 set "CLF_DEFAULT=3"
+if defined NEEDS_GPU if !GPU_VRAM_MB! GEQ 5000 if !GPU_VRAM_MB! LSS 10000 set "CLF_DEFAULT=2"
 echo.
 echo   Classifier model -- voice/utility/vision workhorse ^(!GPU_VRAM_MB! MB VRAM^)
 echo     1^) SmolLM2-135M -- CPU, text-only ^(no vision^)

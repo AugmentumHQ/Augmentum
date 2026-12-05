@@ -200,6 +200,7 @@ case $BACKEND_CHOICE in
     # Hardware tier — picks which variant image gets pulled and which
     # Dockerfile is built locally (compose.dev.yaml reads these envs).
     # Default follows nvidia-smi when present; the user always confirms.
+    HW_IS_GPU=0
     HW_DEFAULT=2
     if [ -n "$GPU_NAME" ]; then
       HW_DEFAULT=1
@@ -211,6 +212,7 @@ case $BACKEND_CHOICE in
       "CPU only — works without an NVIDIA GPU"
 
     if [ "$PROMPT_CHOICE" -eq 0 ]; then
+      HW_IS_GPU=1
       ENV_VARS+=("AUGMENTUM_VARIANT=gpu")
       ENV_VARS+=("AUGMENTUM_DOCKERFILE=Dockerfile.gpu")
       COMPOSE_FILES="$COMPOSE_FILES compose.gpu.yaml"
@@ -518,10 +520,10 @@ done
 # "Slot C" defaults so enabling the runtime-switchable slot later picks up the
 # same model. Gemma E2B/E4B are vision-capable (their mmproj makes the slot the
 # captioner — no separate SmolVLM on GPU); SmolLM2 is text-only (CPU tier).
-CLF_DEFAULT=1   # SmolLM2-135M (CPU) unless a capable GPU is detected
-if [ -n "$GPU_NAME" ] && [ "$GPU_VRAM_MB" -ge 10000 ]; then
+CLF_DEFAULT=1   # SmolLM2-135M (CPU) unless the GPU variant was chosen
+if [ "$HW_IS_GPU" -eq 1 ] && [ "$GPU_VRAM_MB" -ge 10000 ]; then
   CLF_DEFAULT=3
-elif [ -n "$GPU_NAME" ] && [ "$GPU_VRAM_MB" -ge 5000 ]; then
+elif [ "$HW_IS_GPU" -eq 1 ] && [ "$GPU_VRAM_MB" -ge 5000 ]; then
   CLF_DEFAULT=2
 fi
 note "Classifier model — the voice/utility/vision workhorse${GPU_NAME:+ (detected ${GPU_VRAM_MB} MB VRAM)}"

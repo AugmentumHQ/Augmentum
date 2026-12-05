@@ -55,7 +55,9 @@ Augmentum. The default answer is yes. If you answer no, start it later with
 
 The wizard can install from a prebuilt image (Standard) or build the image
 from source (Contributor). Standard is the normal choice. Contributor adds
-`compose.dev.yaml`, which bind-mounts the source tree for development.
+`compose.dev.yaml`, which bind-mounts the source tree for development. The
+wizard also offers to mount a directory of GGUF models; press Enter to skip it
+if you do not have one.
 
 ### Option 2: pull-only installer
 
@@ -117,6 +119,23 @@ The bundled engine is a managed `llama-server` process. It downloads and loads
 GGUF models from the web interface. To use Ollama, LM Studio, or another
 OpenAI-compatible server instead, set `AUGMENTUM_DEFAULT_BACKEND` in `.env` or
 use Settings > Manage Providers after the first login.
+
+### If a Docker pull fails
+
+A DNS timeout or TLS handshake error during `docker compose pull` is usually
+temporary. Run the pull again; Docker keeps the layers it already downloaded.
+The one-line installer retries automatically.
+
+On Windows with WSL, a pull started over SSH can fail with a credential helper
+error such as `A specified logon session does not exist`. Run the pull from a
+signed-in desktop session, or use a temporary Docker configuration with no
+credential store:
+
+```bash
+mkdir -p /tmp/augmentum-docker
+printf '{}\n' > /tmp/augmentum-docker/config.json
+DOCKER_CONFIG=/tmp/augmentum-docker docker compose pull
+```
 
 ### First login
 
