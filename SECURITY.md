@@ -1,6 +1,6 @@
 # Security Policy
 
-Thanks for taking security seriously. Augmentum is a self-hosted AI platform that runs on user-owned hardware, holds personal data, and exposes a network surface — so we want this document to be honest about what we protect, what we don't (yet), and how to report issues.
+Thanks for taking security seriously. Augmentum is a self-hosted AI platform that runs on user-owned hardware, holds personal data, and exposes a network surface. We want this document to be honest about what we protect, what we don't (yet), and how to report issues.
 
 ## Reporting a vulnerability
 
@@ -53,7 +53,7 @@ The threat model depends on how you deploy Augmentum. Pick the row that matches 
 **Adds to threat model:**
 - Other devices on your WiFi (your phone is fine, but so is anyone else connected)
 - Wired LAN neighbours, IoT devices, guests on a shared network
-- During first install: a "first-user-wins" race where someone could claim the admin slot before you do — register your account immediately on install
+- During first install: a "first-user-wins" race where someone could claim the admin slot before you do; register your account immediately on install
 
 **Mitigations Augmentum provides:**
 - Argon2id password hashing
@@ -61,7 +61,7 @@ The threat model depends on how you deploy Augmentum. Pick the row that matches 
 - Opaque session tokens, not JWTs
 - Multi-tenant data isolation (every user-scoped table requires `user_id`)
 - Sandboxed Python executor (read-only FS, dropped capabilities, memory cap)
-- HTTPS via Caddy when `COMPOSE_PROFILES=https`
+- HTTPS via Caddy on port 6443. Caddy is part of the default Compose stack and uses a local certificate authority.
 
 **You are responsible for:**
 - Trusting your LAN (don't expose on coworking / hostel / public WiFi)
@@ -76,7 +76,7 @@ If you must:
 - Always front with HTTPS (Caddy/Traefik/nginx with valid cert)
 - Restrict by IP (allowlist your home IP, geo-block) or use a VPN/Tailscale gateway
 - Subscribe to release notes and patch promptly
-- Treat your install as "I am running my own production service" — backup, monitor, alert
+- Treat your install as "I am running my own production service"; backup, monitor, alert
 - Consider running auth-only WAF rules on the reverse proxy
 
 ## What Augmentum protects
@@ -85,14 +85,14 @@ If you must:
 |---|---|
 | Authentication | Argon2id passwords, opaque session tokens, fail-closed middleware (no auth = 503/WS-close) |
 | Login brute-force | Per-IP and per-username rate limiting |
-| Multi-tenant data | `user_id` scoping enforced across 160+ user-scoped tables, both at the route layer and at the storage layer (e.g. coder profile CRUD); cross-tenant leak audits closed in 2026-04 |
+| Multi-tenant data | `user_id` scoping enforced across 203 user-scoped tables, both at the route layer and at the storage layer (for example, coder profile CRUD); cross-tenant leak audits closed in 2026-04 |
 | CSRF | Global Origin/Referer middleware on all state-changing routes (`_CSRFOriginMiddleware` in `proxy/server.py`). Bearer-token API requests and the unauthenticated setup/login/status routes are the only exemptions |
 | SSRF | All outbound URL fetches go through `SafeHttpClient` (`utils/safe_http.py`), which rejects loopback / RFC1918 / link-local / multicast targets. Admin-configured destinations (LLM providers, media servers) are exempt by design |
 | API keys at rest | Encrypted with Fernet (AES-128-CBC + HMAC-SHA256) via `utils/secrets.py`. Keyfile auto-generated alongside the database |
 | Backups | `state/backup.py` writes via `VACUUM INTO`, then `chmod 0600` on the file and `chmod 0700` on `/data/backups/`. Bind-mount hosts must still restrict the underlying host path |
 | Log exposure | `RichTracebackFormatter` is configured with `show_locals=False` so request bodies don't leak into 500 stack traces. Admin UI can change the runtime log level without a restart |
-| Python execution | Containerized executor: read-only FS, dropped capabilities, 64-PID limit, 512 MB memory cap, separate network |
-| Coder workspace container | All dangerous Linux capabilities dropped, `no-new-privileges:true`, per-workspace isolation. Outbound network egress is still open — see Known Limitations |
+| Python execution | Containerized executor: read-only FS, dropped capabilities, 64-PID limit, 1 GB container memory limit, 256 MB per-process limit, separate network |
+| Coder workspace container | All dangerous Linux capabilities dropped, `no-new-privileges:true`, per-workspace isolation. Outbound network egress is still open; see Known Limitations |
 | Docker socket | Augmentum container does **not** mount the raw Docker socket. All Docker API calls flow through `tecnativa/docker-socket-proxy` with an explicit allowlist |
 | Local network exposure | Default install binds to `127.0.0.1`; LAN/WAN exposure is opt-in via `AUGMENTUM_BIND_HOST` |
 | WebSocket flooding | Per-frame size limit on WS upgrades |
@@ -106,7 +106,7 @@ for the full tier list and target releases.
 
 - **CSRF cookie hardening.** Origin/Referer validation ships globally via
   middleware (see the protections table above), but session cookies do not
-  yet carry an explicit `SameSite=Strict` directive — browsers fall back to
+  yet carry an explicit `SameSite=Strict` directive; browsers fall back to
   their defaults, which is fine in practice but not what we want to rely on.
   Tier-1.
 - **SSRF allowlist for admin-configured destinations.** `SafeHttpClient`
@@ -117,9 +117,9 @@ for the full tier list and target releases.
 - **Prompt injection → tool abuse.** An LLM that processes attacker-
   controlled text (a malicious document, a hostile web page) can be coaxed
   into using tools (`web_fetch`, `file_ops`, `python_exec`) in ways the
-  user didn't intend. The current containment is structural — the Python
+  user didn't intend. The current containment is structural; the Python
   executor is sandboxed, web tools return sanitized plain text, file ops
-  are scoped — but there is no content-source-aware gating on the tool
+  are scoped; but there is no content-source-aware gating on the tool
   call itself. Mitigation is in design.
 - **Coder workspace egress.** Workspace containers drop capabilities and
   set `no-new-privileges`, but `NetworkMode=bridge` leaves outbound
@@ -141,7 +141,7 @@ for the full tier list and target releases.
   installs.
 - **Backup-file host permissions.** Inside the container, backups are
   `chmod 0600` and the directory is `0700`. If you bind-mount `/data` to
-  a host path, the host directory is yours to lock down — these are full
+  a host path, the host directory is yours to lock down; these are full
   database snapshots with password hashes, API keys (still encrypted at
   rest, but a leaked keyfile + leaked DB = decryptable), and message
   contents.
@@ -156,7 +156,7 @@ for the full tier list and target releases.
 - **No analytics.** No tracking pixels, no error reporting service, no usage data shipped anywhere.
 - **No update checks** that phone home.
 - **All conversation data, memories, character cards, documents, and dream content** stay on disk in your `/data` volume. They never leave unless you explicitly use a cloud LLM/image/STT provider.
-- **When you DO use a cloud provider** (OpenAI, Anthropic, Stability, Deepgram, etc.), Augmentum sends only what's needed for the request — but that data is then subject to the provider's retention policy. Each provider's policy is documented at the provider's own site; we recommend reviewing before you configure cloud keys.
+- **When you DO use a cloud provider** (OpenAI, Anthropic, Stability, Deepgram, etc.), Augmentum sends only what's needed for the request; but that data is then subject to the provider's retention policy. Each provider's policy is documented at the provider's own site; we recommend reviewing before you configure cloud keys.
 
 A more detailed privacy/data-flow map per feature lives at [`docs/PRIVACY.md`](docs/PRIVACY.md).
 

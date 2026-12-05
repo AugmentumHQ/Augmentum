@@ -2,7 +2,7 @@
 
 This document is the per-feature data-flow map for Augmentum. The short
 version: **on a default install nothing leaves your machine.** This page
-exists for the longer version — what *can* leave, when, and what to do
+exists for the longer version: what *can* leave, when, and what to do
 about it.
 
 For the security threat model see [`SECURITY.md`](../SECURITY.md). For the
@@ -15,19 +15,19 @@ see the "Privacy posture" section there.
 
 | Subsystem | Outbound by default? | Outbound if reconfigured? | What leaves |
 |---|---|---|---|
-| LLM chat | No (bundled engine) | Yes — chosen provider | Messages, system prompt, attached docs |
-| Speech-to-text | No (local Speaches) | Yes — Deepgram, etc. | Audio waveform |
-| Text-to-speech | No (Kokoro / Pocket TTS / Qwen-TTS / Chatterbox) | Yes — cloud TTS | Text to speak |
-| Image generation | No (local SD / DreamShaper) | Yes — OpenAI / Stability / Together / BFL / Fal | Image prompt |
-| Web search | Yes — your SearXNG instance | Yes — different SearXNG | Search query |
-| Web fetch (`browse`, tools) | Yes — only to the URL you / the LLM target | — | HTTP `GET` to that URL |
-| Knowledge pack catalog | Yes — `library.kiwix.org` when you browse the catalog | — | Catalog browse + chosen pack download |
-| Model downloads (GGUF, etc.) | Yes — HuggingFace / GitHub release URLs when you pull | — | Model file requests |
-| Provider images (Kokoro, Chatterbox, etc.) | Yes — GHCR / Docker Hub when you enable that overlay | — | Image pulls |
-| Coder workspace egress | Yes — open bridge network for `pip install` etc. | — | Whatever the workspace runs |
-| Media servers | Yes — only servers you configure (Plex / Jellyfin / Emby) | — | Library queries to that server |
-| Telemetry / analytics / update checks | **Never** | **Never** | — |
-| Error reporting | **Never** | **Never** | — |
+| LLM chat | No (bundled engine) | Yes; chosen provider | Messages, system prompt, attached docs |
+| Speech-to-text | No (local Moonshine; Speaches optional) | Yes; Deepgram, etc. | Audio waveform |
+| Text-to-speech | No (local Kokoro; other local engines opt-in) | Yes; cloud TTS | Text to speak |
+| Image generation | No (local SD / DreamShaper) | Yes; OpenAI / Stability / Together / BFL / Fal | Image prompt |
+| Web search | Yes; your SearXNG instance | Yes; different SearXNG | Search query |
+| Web fetch (`browse`, tools) | Yes; only to the URL you / the LLM target | none | HTTP `GET` to that URL |
+| Knowledge pack catalog | Yes; `library.kiwix.org` when you browse the catalog | none | Catalog browse + chosen pack download |
+| Model downloads (GGUF, etc.) | Yes; HuggingFace / GitHub release URLs when you pull | none | Model file requests |
+| Provider images (Kokoro, Chatterbox, etc.) | Yes; GHCR / Docker Hub when you enable that overlay | none | Image pulls |
+| Coder workspace egress | Yes; open bridge network for `pip install` etc. | none | Whatever the workspace runs |
+| Media servers | Yes; only servers you configure (Plex / Jellyfin / Emby) | none | Library queries to that server |
+| Telemetry / analytics / update checks | **Never** | **Never** | none |
+| Error reporting | **Never** | **Never** | none |
 
 "Outbound by default" = happens on a fresh install with no configuration,
 when you actually use the feature. The bundled engine, local TTS, and
@@ -41,11 +41,11 @@ party.
 
 ### LLM chat
 - **Default:** the bundled `llama-server` engine inside the Augmentum
-  container — your messages never leave the box.
+  container; your messages never leave the box.
 - **If you switch backends** (Settings → Manage Providers, or
   `AUGMENTUM_DEFAULT_BACKEND` / `AUGMENTUM_OLLAMA_BASE_URL` /
   `AUGMENTUM_OPENAI_*`): the entire chat completion request goes to that
-  provider — messages, system prompt, attached documents, knowledge-pack
+  provider; messages, system prompt, attached documents, knowledge-pack
   excerpts that were retrieved for grounding.
 - **Disable:** keep `AUGMENTUM_DEFAULT_BACKEND=engine`. Or use external
   providers selectively: per-character-card overrides and per-mode
@@ -53,21 +53,21 @@ party.
   specific tasks.
 
 ### Speech-to-text
-- **Default:** the `speaches` container (local faster-whisper) when the
-  `compose.speaches.yaml` overlay is enabled. Audio is streamed over the
-  internal Docker network and never reaches the public internet.
-- **If you switch:** any provider you configure (e.g. Deepgram) receives
-  the raw audio.
-- **Disable:** use the local Speaches overlay, or disable voice features
-  entirely in Settings → Voice.
+- **Default:** built-in Moonshine, which runs locally and supports English
+  streaming. The multilingual option is the `speaches` container running
+  faster-whisper. Audio stays on the machine.
+- **If you switch:** any provider you configure (for example, Deepgram)
+  receives the raw audio.
+- **Disable:** use Moonshine or the local Speaches overlay, or disable voice
+  features entirely in Settings → Voice.
 
 ### Text-to-speech
-- **Default:** Kokoro, Pocket TTS, Qwen-TTS, or Chatterbox — all local
-  containers. Text goes over the Docker network only.
-- **If you switch:** any cloud TTS you configure receives the text to
-  speak.
-- **Disable:** stick with the local engines, or disable assistant voice
-  output in Settings → Voice.
+- **Default:** built-in Kokoro, which runs on the CPU. Pocket TTS, Chatterbox,
+  Qwen-TTS, Fish Speech, and Sesame CSM are optional local engines. No text
+  leaves the machine with any of them.
+- **If you switch:** any cloud TTS you configure receives the text to speak.
+- **Disable:** use a local engine, or disable assistant voice output in
+  Settings → Voice.
 
 ### Image generation
 - **Default:** local Stable Diffusion / GGUF (the GPU variant pre-bakes
@@ -80,7 +80,7 @@ party.
 ### Web search
 - **Default:** the bundled SearXNG container queries upstream search
   engines on your behalf. SearXNG itself reaches out to Google, Bing,
-  Brave, etc. — your IP isn't shielded from those engines unless you
+  Brave, etc.; your IP isn't shielded from those engines unless you
   proxy SearXNG.
 - **What leaves:** your search query. Augmentum doesn't add user IDs,
   cookies, or other identifying metadata.
@@ -100,7 +100,7 @@ party.
 - **What leaves:** when you open the Knowledge Pack catalog in Settings,
   Augmentum fetches the index from `library.kiwix.org`. When you install
   a pack, that pack file is downloaded from the same source. After
-  install, knowledge packs are 100% local — searches never call out.
+  install, knowledge packs are 100% local; searches never call out.
 - **Disable:** don't open the catalog. Manually drop `.zim` or
   `.augpack` files into `/data/knowledge_packs/` instead.
 
@@ -159,7 +159,7 @@ manager.
 
 - **Knowledge pack retrieval uses your message as the query.** When a
   pack is bound to a chat, Augmentum embeds your message locally
-  (sentence-transformers) and searches the pack — your message text is
+  (sentence-transformers) and searches the pack; your message text is
   never sent to a remote ranker. But if you've configured a cloud LLM
   *and* knowledge packs are active, the retrieved pack excerpts get
   injected into the prompt sent to that cloud LLM.

@@ -749,9 +749,10 @@ TavernCard V1/V2/V3, JanitorAI, Chub API, Pygmalion, RisuAI (CharX / PNG tEXt).
 **Dir:** `augmentum/fabric/` — routes: `fabric_routes.py`
 
 Default-off, opt-in household-grade federation. Paired-peer fabric routes
-the 6 modalities (LLM, image, TTS, STT, knowledge search, cast/render) to
-other Augmentum boxes via Ed25519-signed envelopes. Connect is a per-user
-overlay on the same trust substrate (separate section).
+seven capability kinds (LLM inference, image generation, TTS, STT, knowledge
+search, code execution, and cast/render) to other Augmentum boxes via
+Ed25519-signed envelopes. Connect is a per-user overlay on the same trust
+substrate (separate section).
 
 | File | Role |
 |------|------|

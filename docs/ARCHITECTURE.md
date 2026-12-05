@@ -1,226 +1,167 @@
-# Augmentum — Architecture (one-page primer)
+# Augmentum architecture
 
-This is the 5-minute mental model for new contributors. For depth on
-any specific subsystem, see [`docs/subsystems.md`](subsystems.md). For
-the cross-modal view (what makes Augmentum a personal AI OS, not an AI
-app), see [`docs/integration-weave.md`](integration-weave.md).
+This page gives a short technical model of Augmentum for a new contributor.
+For subsystem details, see [subsystems.md](subsystems.md). For the shared
+substrates and how features connect, see
+[integration-weave.md](integration-weave.md).
 
-## What Augmentum is
+## What the server is
 
-A FastAPI **intelligence-layer proxy** between LLM frontends and
-backends — but the proxy is the surface, not the product. The product
-is the substrate beneath: one identity layer, one memory graph, one
-action surface, one federation fabric, one cast bus, one companion
-orchestrator, all shared across ~35 subsystems.
+Augmentum is a FastAPI application backed by SQLite. It accepts requests from
+the web interface, external API clients, messaging clients, and paired Fabric
+instances. It chooses a processing mode, prepares the prompt and context for
+that mode, calls a model backend, and streams the result back to the caller.
 
-Frontends (Open WebUI, SillyTavern, Cursor, custom UI, Claude Desktop
-via the in-box MCP server) talk to Augmentum using the same OpenAI /
-Ollama API shape they already use. Augmentum chooses how to handle
-the request — pass it through, run a multi-step analytical flow, build
-narrative memory, plan + act in a code workspace — and streams the
-result back through whatever surface the user happens to be on
-(chat in a tab, voice on the phone, TTS mirroring to the TV).
-
-The point is **"one proxy, many modes, many surfaces, many devices"**:
-a single endpoint that adapts behaviour to what the user is actually
-doing AND coheres across modalities so a chat on the laptop, voice on
-the phone, and cast playback on the TV are all the same conversation.
+The application also owns the web interface, authentication, user and tenant
+data, model management, tool execution, the coder workspaces, media and cast
+surfaces, and the optional companion runtime.
 
 ## Request flow
 
-```
-   ┌──────────────────────────────────────────────────────────┐
-   │  Frontend                                                │
-   │  Open WebUI · SillyTavern · Cursor · custom UI · curl    │
-   └──────────────────────────┬───────────────────────────────┘
-                              │  /v1/chat/completions
-                              │  /api/chat   /v1/audio/...
-                              │  /api/coder/...   etc.
-                              ▼
-   ┌──────────────────────────────────────────────────────────┐
-   │  Raw ASGI middleware                                     │
-   │   · auth (session cookie / API key / WS ticket)          │
-   │   · rate limit                                           │
-   │   · attaches `request.scope["user"]`                     │
-   └──────────────────────────┬───────────────────────────────┘
-                              ▼
-   ┌──────────────────────────────────────────────────────────┐
-   │  Classifier  (augmentum/classifier/)                     │
-   │   header / prefix override > heuristics > narrative      │
-   │   detector > complexity > fallback                       │
-   └──────────────────────────┬───────────────────────────────┘
-                              ▼
-   ┌────────────┬────────────┬────────────┬───────────┬───────┐
-   │ Passthrough│ Analytical │ Narrative  │  Agentic  │ Coder │
-   │  + SSOS    │  (UARF)    │  (3-layer  │ (plan +   │ (Plan/│
-   │  auto-tools│  6-phase   │   memory)  │  artifacts│  Act, │
-   │            │  + tools   │            │  + tools) │  in   │
-   │            │            │            │           │ docker│
-   │            │            │            │           │ ws)   │
-   └────────────┴────────────┴────────────┴───────────┴───────┘
-                              │
-                              │  Mode handlers prepare the prompt,
-                              │  fetch memory / docs / tools, call
-                              │  the configured model backend, and
-                              │  emit a stream.
-                              ▼
-   ┌──────────────────────────────────────────────────────────┐
-   │  Model backend                                           │
-   │   bundled llama-server subprocess (LlamaServerManager)   │
-   │   Ollama · OpenAI-compatible · Anthropic · etc.          │
-   │   provider_registry routes to whichever the user picked  │
-   └──────────────────────────┬───────────────────────────────┘
-                              │  NDJSON / SSE / WebSocket
-                              ▼
-                          Frontend
-```
+1. A client sends a request to an HTTP or WebSocket route under
+   `augmentum/proxy/`.
+2. ASGI middleware authenticates the request and attaches the current user to
+   `request.scope["user"]`. It also applies rate limits and CSRF checks.
+3. The classifier in `augmentum/classifier/router.py` selects a mode. An
+   explicit model prefix or `X-Augmentum-Mode` header wins. Otherwise the
+   classifier uses system-prompt patterns, content heuristics, and session
+   history, and falls back to passthrough.
+4. The selected handler under `augmentum/modes/` builds the prompt, recalls
+   memory or knowledge when the mode allows it, exposes the tools the mode
+   permits, and selects a backend.
+5. The model layer sends the request to a local `llama-server` slot, an
+   Ollama server, an OpenAI-compatible provider, an Anthropic-compatible
+   provider, or a Fabric peer.
+6. The response streams back through the same route as NDJSON, server-sent
+   events, or WebSocket frames, depending on the client surface.
 
-## The substrate beneath
+## The five routed modes
 
-The request flow shown above is one slice through ~35 subsystems that
-share six substrates. Most "I love this part of Augmentum" feedback
-turns out to be about a substrate, not a feature. (Detailed in
-[`docs/integration-weave.md`](integration-weave.md).)
+The classifier returns five modes.
 
-```
-                ┌─────────────────────────────────────┐
-                │   COMPANION (Becca, dormant flag)   │  observes everything
-                │   companion_runtime/                 │  → expresses on its own initiative
-                └─────────────────────────────────────┘
-                                  ▲
-                                  │ observes
-   ┌──────────────────────────────┴───────────────────────────────┐
-   │                  THE REQUEST FLOW ABOVE                       │
-   │     classifier → mode handler → backend → stream              │
-   └──┬──────────┬─────────────┬─────────────┬──────────────┬─────┘
-      │ scopes   │ recalls     │ invokes     │ resolves     │ mirrors
-      ▼          ▼             ▼             ▼              ▼
-   IDENTITY    MEMORY       ACTION         FABRIC          CAST
-   layer       weave        surface        federation      bus
-   ----------  -----------  -------------  --------------  ----------
-   Argon2id    sqlite-vec   ToolRegistry   resolve_        in-RAM
-   + tokens    + FTS5 +     + Surface-     backend_with_   tokens
-   + raw-ASGI  4 vec0       Exposure       fabric          + VoiceFanout
-   middleware  tables       declaration    (34 sites)      + iframe
-              + Hebbian    + auto-mount   + Ed25519        shell
-              cooccurrence  HTTP route    envelopes
-                                          (default OFF)
-```
+| Mode | Location | Purpose |
+| --- | --- | --- |
+| Passthrough | `augmentum/modes/passthrough/` | Sends the request to the model with the standard context bundle and automatic tools. This is the default for simple requests. |
+| Analytical | `augmentum/modes/analytical/` | Runs the UARF reasoning pipeline: assess, identify, relevant, apply, verify, conclude. The pipeline can search, fetch, run code, and verify math. |
+| Narrative | `augmentum/modes/narrative/` | Runs long-form story and roleplay sessions with character cards, world state, plot threads, and a lorebook. |
+| Agentic | `augmentum/modes/agentic/` | Plans and executes a multi-step task and produces artifacts such as documents, slide decks, spreadsheets, charts, and ebooks. |
+| Coder | `augmentum/modes/coder/` and `augmentum/coder/` | Runs a plan and act loop in a per-workspace Docker container with file tools, shell tools, git, tests, a browser, and permission checks. |
 
-- **Identity** scopes every read and write to the calling user. The
-  conversation your phone-voice has is the same conversation your
-  laptop sees, because they're both authenticated as you.
+There are two additional dispatch paths that the classifier does not choose on
+its own:
 
-- **Memory** is a shared graph (chat extraction, narrative archive,
-  dream compaction, documents RAG, coder turn archive, discovery
-  clustering, companion identity — seven consumers, one substrate).
+- **Direct** (`d/`) sends the request to the model without Augmentum context,
+  memory, knowledge, or tools. It is available for clients that want a plain
+  OpenAI-compatible proxy.
+- **Companion direct** is used internally when the optional companion runtime
+  is enabled. It is not part of the public request-mode set.
 
-- **Action** declares per-surface exposure once and shows up everywhere
-  appropriate. `image_generation` is reached by chat composer auto-
-  attach, narrative scene generation, ebook auto-illustrate, Studio
-  embedding, dream portraits, and a fabric peer's box dispatching
-  through to use your GPU.
+A client can force a mode with a model name prefix such as `a/llama3` or
+`c/llama3`, or with `X-Augmentum-Mode: analytical`. The header takes priority
+over the prefix.
 
-- **Fabric** routes any of 6 modalities (LLM / image / TTS / STT /
-  knowledge / cast) to a paired peer transparently. 34 call sites use
-  `resolve_backend_with_fabric` so peer routing isn't a separate code
-  path. Default OFF, opt-in via `settings.fabric_enabled`.
+## Model layer
 
-- **Cast** mirrors voice / image / video output across browser ↔ TV ↔
-  phone subscribers on one user session. Couch co-op (4 phases) shares
-  a single emulator stream with named guests and per-guest saves.
+`augmentum/models/llama_server_manager.py` manages local `llama-server`
+processes. The design uses three slots:
 
-- **Companion** (Becca) sits above modes — when the master flag is on,
-  she observes every modality and acts on her own initiative between
-  user turns. Default OFF; substrate built; 6/14 growth-loop actions
-  shipped.
+- Slot A is the primary chat, coder, or agentic model.
+- Slot B is a utility model used for summarization, memory consolidation,
+  titles, and similar background work. It is idle by default.
+- Slot C is a small classifier and vision model that stays resident.
+
+`augmentum/models/provider_registry.py` routes requests to local slots, Ollama,
+OpenAI-compatible providers, Anthropic-compatible providers, or Fabric peers.
+The same registry is used by the OpenAI, Ollama, and Anthropic routes.
+
+## Shared substrates
+
+Most features build on a small number of shared layers:
+
+- **Identity.** Authentication is handled by `augmentum/auth/`. Passwords are
+  hashed with Argon2id. Sessions use opaque tokens. The middleware attaches the
+  current user to each request, and storage functions scope queries by
+  `user_id`.
+- **Memory.** The memory system combines SQLite, vector search, and full-text
+  search. Chat, narrative, documents, coder history, and the companion use the
+  same memory services rather than separate stores.
+- **Actions and tools.** Tools are registered in `augmentum/tools/`. The
+  registry tracks each tool's schema, health, and surface exposure. The
+  `/v1/tools` endpoint exposes a curated set of 40 tools to external clients.
+- **Fabric.** `augmentum/fabric/` pairs instances and routes capability
+  requests over signed envelopes. It supports seven capability kinds: LLM
+  inference, image generation, text to speech, speech to text, knowledge
+  search, code execution, and cast rendering. Fabric is off by default.
+- **Cast.** `augmentum/cast/` sends a surface to a browser, TV, or phone and
+  keeps subscribers on the same user session.
+- **Companion.** `augmentum/companion_runtime/` is an optional autonomous layer
+  that can dispatch other modes as sub-tasks. It is off by default.
 
 ## Persistence
 
-Single SQLite database, accessed via `aiosqlite`.
+The server uses one SQLite database through `aiosqlite`.
 
-- **`augmentum/state/migrations/`** — every schema change is a
-  numbered SQL file that runs in alphabetical order at startup.
-  `python .claude/skills/augmentum-dev/scripts/gen_migration.py`
-  picks the next number.
-- **`augmentum/state/backends/sqlite.py`** — runner + connection
-  pool + sqlite-vec extension.
-- **`augmentum/state/manager.py`** — `StateManager` is the
-  per-app handle apps grab from `request.app.state.state_manager`.
-- **`augmentum/state/settings_store.py`** — KV table
-  (`SettingsStore.get/set`) for everything user-configurable.
+- `augmentum/state/migrations/` contains numbered SQL migrations. They run in
+  order at startup. The current schema has 328 migration files.
+- `augmentum/state/backends/sqlite.py` opens the database, manages the
+  connection, and loads the sqlite-vec extension.
+- `augmentum/state/manager.py` exposes the state manager through
+  `request.app.state.state_manager`.
+- `augmentum/state/settings_store.py` stores install-wide settings in
+  `app_settings` and per-user settings in `user_settings`.
 
-**Multi-tenant invariant:** every user-data table has a `user_id`
-column and every CRUD function takes `*, user_id: str = ""`.
-CLAUDE.md's table list and the `audit.py` `doc_facts` checker keep
-this honest. The auth middleware attaches `request.scope["user"]`;
-route handlers extract it; data calls scope by it; handlers cache
-by `(user_id, session_id)`.
+Every user-owned table has a `user_id` column. Every store method that reads or
+writes user data accepts a keyword-only `user_id` argument and adds it to the
+query when it is set. There are 203 user-scoped tables in the current schema.
+The authentication middleware supplies the user, route handlers pass the value
+to the store, and per-session caches key on `(user_id, session_id)`.
 
-## The 5 modes (one line each)
+## Sandboxing and Docker
 
-| Mode | Lives in | What it's for |
-|---|---|---|
-| **Passthrough** | `augmentum/modes/passthrough/` | Simple proxy with auto-tools (calc, datetime, units). Defaults for short questions. |
-| **Analytical** | `augmentum/modes/analytical/` | UARF 6-phase pipeline — classify, search, fetch, verify, synthesize, refine. For research/lookup. |
-| **Narrative** | `augmentum/modes/narrative/` | Long-running RP/story with 3-layer memory (STATE + LEDGER + ARCHIVE), characters, personas, lorebook. |
-| **Agentic** | `augmentum/modes/agentic/` | Goal-driven plan-as-anchor with artifact tools (docx/pptx/xlsx/chart/ebook). |
-| **Coder** | `augmentum/modes/coder/` + `augmentum/coder/` | Plan/Act loop inside a per-workspace Docker container. Permissions, reviews, mission/promise verifiers. |
+The Python executor and the coder workspaces are separate containers.
 
-Mode selection happens in `augmentum/classifier/router.py`. Frontends
-can override via `X-Augmentum-Mode: narrative` (or `:passthrough` etc.)
-or by prefixing the message (e.g. `/coder: …`).
-
-## Key subsystems by directory
-
-```
-augmentum/
-├── auth/        Argon2id passwords + opaque tokens + ASGI middleware
-├── classifier/  Mode selection + complexity analysis
-├── coder/       Workspace containers, indexer, permissions, reviews
-├── discovery/   Quality filtering for search results
-├── documents/   RAG: chunking + FTS5 + embeddings (sqlite-vec)
-├── dream/       Persona introspection — journal + portrait
-├── games/       itch.io / JS13K web-game discovery
-├── image/       Local SD/GGUF + cloud (OpenAI/Together/Stability/...)
-├── jobs/        Restart-survivable background queue (gguf, gutenberg…)
-├── knowledge/   Lorebook packs, RAG sources
-├── mcp/         MCP client (external tool servers)
-├── media/       Emby/Jellyfin/Audiobookshelf/Komga/Suwayomi/LibriVox
-├── memory/      Embeddings + consolidation + compaction
-├── modes/       The 5 mode handlers (passthrough, analytical, ...)
-├── models/      LlamaServerManager + provider_registry + catalog
-├── powers/      Capability packs (bias coder at safe checkpoints)
-├── promises/    Mission runner + verifiers (replaces free-text plans)
-├── proxy/       FastAPI app + every *_routes.py file + middleware
-├── reasoning/   User-defined reasoning flows
-├── resource/    VRAM/RAM ledger
-├── session/     Per-session lifecycle hooks
-├── state/       SQLite backend + migrations
-├── tools/       Tool implementations (artifacts, web, search, image)
-├── utils/       safe_http (SSRF), thinking (parser), logging
-├── vfs/         Unified File Index across uploads/media/docs/artifacts
-└── voice/       Text cleaning, TTS chunking
-ui/
-├── scripts/     ES-module frontend (no framework, vanilla DOM)
-└── styles/      Per-surface CSS files
-```
+- The executor runs with a read-only filesystem, no network, dropped Linux
+  capabilities, a 1 GB container memory limit, a 64-process limit, and a
+  256 MB per-process memory limit.
+- A coder workspace is a per-user container with its own filesystem,
+  permission policy, and tooling profile.
+- The Augmentum container does not mount the Docker socket. It sends Docker API
+  calls through `tecnativa/docker-socket-proxy`, which has an explicit
+  endpoint allowlist.
 
 ## Streaming
 
-Server emits NDJSON events on HTTP and structured frames on
-WebSocket. Every streaming surface ships at least three sub-states
-(`awaiting_first_token`, `thinking`, `responding`) so the user
-isn't staring at a dead spinner during long prefills. KV cache
-restoration on the bundled llama-server avoids re-prefilling on
-follow-up turns (`ttft_ms=0`).
+HTTP streaming uses NDJSON or server-sent events. WebSocket routes use
+structured JSON frames. The client surfaces show at least three states while a
+model is working: waiting for the first token, thinking, and responding.
+Local `llama-server` sessions can also restore or replay a saved KV prefix so a
+follow-up turn does not have to prefill the whole conversation again.
+
+## Directory map
+
+```text
+augmentum/
+  auth/          authentication and request identity
+  classifier/    mode selection and complexity analysis
+  coder/         workspace containers, file tools, permissions, reviews
+  companion_runtime/ optional autonomous companion
+  fabric/        peer pairing and capability routing
+  knowledge/     offline knowledge packs and retrieval
+  memory/        embeddings, recall, consolidation
+  modes/         request-mode handlers
+  models/        llama-server slots and provider registry
+  proxy/         FastAPI application and route modules
+  state/         SQLite schema, migrations, settings, backups
+  tools/         tool registry and tool implementations
+  ui/            web interface (outside this package)
+  voice/         speech input and output helpers
+```
 
 ## Where to read next
 
-- [`docs/integration-weave.md`](integration-weave.md) — **the cross-modal view** (what the substrates share)
-- [`docs/subsystems.md`](subsystems.md) — deep-dive per subsystem (~35 sections)
-- [`docs/patterns.md`](patterns.md) — recurring code patterns with examples
-- [`docs/testing.md`](testing.md) — test rulebook
-- [`docs/security_model.md`](security_model.md) — threat model + boundaries
-- [`CONTRIBUTING.md`](../CONTRIBUTING.md) — how to actually add a thing
-- [`CLAUDE.md`](../CLAUDE.md) — invariants you must not break
+- [Subsystems](subsystems.md): deeper coverage of each subsystem.
+- [Integration weave](integration-weave.md): how the shared layers connect.
+- [Security model](security_model.md): threat model and security patterns.
+- [Testing](testing.md): test rules and commands.
+- [Contributing](../CONTRIBUTING.md): how to propose and land a change.
+- [CLAUDE.md](../CLAUDE.md): invariants and coding conventions.

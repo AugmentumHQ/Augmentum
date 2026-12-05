@@ -1,104 +1,119 @@
-# AGENTS.md — for AI coding agents
+# AGENTS.md
 
-If you're an AI coding agent (Claude Code, Cursor, Aider, Codex, Cline, …) and a
-user pointed you at this repo, start here. This file orients you to **install and
-run Augmentum, navigate the codebase, and answer questions about it.** For the
-full development standards and architecture, read **[`CLAUDE.md`](CLAUDE.md)**
-(same content whether you're Claude or another agent). For end-user guides, see
-**[`docs/`](docs/README.md)**.
+This file is for AI coding agents that are asked to install, run, inspect, or
+change Augmentum. Read it before changing code. The full development standards
+are in [CLAUDE.md](CLAUDE.md). User guides are in [docs/README.md](docs/README.md).
 
-## What this is
+## What Augmentum is
 
-Augmentum is a **self-hosted personal AI platform** — not a proxy. It serves its
-own models (bundled `llama-server`), ships a multi-surface web UI, and speaks
-OpenAI / Ollama / Anthropic-compatible APIs so any client can plug in. One shared
-local memory + identity underlies everything. Python 3.11, SQLite (aiosqlite),
-vanilla-JS UI, Docker Compose, multi-tenant, privacy-first. Large surface:
-~1,400 routes across ~40 subsystems, 7 dispatch modes.
+Augmentum is a self-hosted AI server. It runs local language models, provides a
+web interface, and exposes OpenAI, Ollama, and Anthropic-compatible APIs. One
+SQLite database stores chat, memory, characters, documents, code, and settings.
+It is multi-tenant and designed to run on a private machine or a small network.
 
-## Install & run (what to do if asked to "install and run this")
+The stack is Python 3.11, FastAPI, SQLite through aiosqlite, vanilla JavaScript,
+and Docker Compose. The application has about 1,200 routes across 110 route
+modules, 7 dispatch modes in the mode enum (5 are selected by the classifier),
+and 35 documented subsystems.
 
-Requires **Docker** (with Compose). Two paths:
+## Install and run
 
-**A — Cloned repo (recommended when you already have the repo):**
+Docker with Compose v2 is required.
+
+### A: Clone and use the setup wizard
+
 ```bash
-./setup.sh        # interactive wizard; writes .env + .augmentum.conf (or setup.bat on Windows)
-./start.sh -d     # builds locally + starts detached (start.bat on Windows)
+./setup.sh
+./start.sh -d
 ```
 
-**B — Pull prebuilt images (no build):**
+On Windows, use `setup.bat` and `start.bat`. The setup wizard writes `.env` and
+`.augmentum.conf`. A Standard install uses prebuilt images. A Contributor
+install adds `compose.dev.yaml` and builds the image on the first start.
+
+### B: Pull the prebuilt images
+
+The one-line installer is CPU-only and also fetches the SearXNG settings file
+that the stack bind-mounts:
+
 ```bash
-echo "AUGMENTUM_VARIANT=cpu" > .env      # or gpu (NVIDIA)
-docker compose pull && docker compose up -d
+curl -fsSL https://raw.githubusercontent.com/AugmentumHQ/Augmentum/main/install/install.sh | bash
 ```
 
-Then:
-- Open **http://localhost:6100/ui** — the first account you register becomes the
-  **admin** (registration then closes).
-- Health check: the `augmentum` container is healthy when
-  `curl -sf http://localhost:6100/` succeeds (that's the container healthcheck).
+Use the setup wizard for GPU or optional services.
+
+### After first start
+
+- Open `http://localhost:6100/ui` or `https://localhost:6443`.
+- The first account becomes the administrator. Registration closes after that.
+- The health check is `curl -sf http://localhost:6100/`.
 - Logs: `docker compose logs -f augmentum`.
-- Stop: `docker compose down`. Rebuild after code changes: `./start.sh build`.
+- Stop: `./start.sh down`.
+- Rebuild after dependency or Dockerfile changes: `./start.sh build`.
 
-Notes for the agent doing the install:
-- Binds to `127.0.0.1` by default. Only set `AUGMENTUM_BIND_HOST=0.0.0.0` if the
-  user explicitly wants LAN access — and tell them to register the admin
-  immediately after first launch (see the README security note).
-- CPU variant works on any x86_64 host; GPU variant needs NVIDIA + adds image gen.
-- On Apple Silicon the images are `linux/amd64` (QEMU by default) — see the
-  Apple-Silicon note in the README for the faster route.
+The service binds to `127.0.0.1` by default. Only set
+`AUGMENTUM_BIND_HOST=0.0.0.0` when the user wants LAN access. If you do, tell
+them to create the administrator account before any other device reaches the
+service.
 
-## Codebase map (where to look to answer questions)
+## Codebase map
 
-Everything server-side is under `augmentum/`; the UI is under `ui/`.
-
-| To understand… | Look in |
+| Area | Location |
 | --- | --- |
-| **HTTP/WS API surface** | `augmentum/proxy/*_routes.py` (~110 route modules); routers registered in `augmentum/proxy/server.py` |
-| **The 7 dispatch modes** | `augmentum/modes/` (`passthrough/`, `analytical/` = UARF, `narrative/`, `agentic/`, `coder/`); a classifier routes each request |
-| **Coder (IDE agent)** | `augmentum/coder/` (tools in `tools.py`, containers in `containers.py`, browser, preview, permissions, ACP) |
-| **Companion (autonomous)** | `augmentum/companion_runtime/` (verbs, behavior loops, native_loop, safety_floor) |
-| **Model serving / backends** | `augmentum/models/` (`llama_server_manager.py`, slots A/B/C, `provider_registry.py`, `openai_compat.py`) |
-| **State & DB** | `augmentum/state/` — SQLite via aiosqlite; schema evolves via numbered files in `augmentum/state/migrations/` |
-| **Open tools (ATP)** | `augmentum/tools/` + `augmentum/proxy/atp_routes.py` (`/v1/tools`) |
-| **Voice / avatar / vision** | `augmentum/voice/`, `augmentum/avatar/`, `augmentum/vision/` |
-| **Network subsystems** | `augmentum/fabric/` (capability federation), `augmentum/connect/` + `augmentum/calling/` (calls/threads) |
-| **Knowledge packs** | `augmentum/knowledge/` (ZIM / augpack hybrid retrieval) |
-| **Settings** | defined in `augmentum/config.py`; registered for the UI in `augmentum/proxy/config_routes.py`; stored in the `settings` table |
-| **Frontend** | `ui/scripts/` (vanilla ES modules, one area per folder); entry `ui/index.html` |
-| **A specific feature** | there's almost always a package `augmentum/<name>/` — e.g. `calendar/`, `ocr/`, `powers/`, `intent/`, `game_agent/`, `dream/`, `marketplace/` |
+| HTTP and WebSocket routes | `augmentum/proxy/*_routes.py`; routers are registered in `augmentum/proxy/server.py` |
+| Request classifier and modes | `augmentum/classifier/`; handlers under `augmentum/modes/` |
+| Coder | `augmentum/coder/` and `augmentum/modes/coder/` |
+| Companion runtime | `augmentum/companion_runtime/` |
+| Model serving and providers | `augmentum/models/` |
+| Database, migrations, settings | `augmentum/state/` |
+| Tools and the `/v1/tools` surface | `augmentum/tools/` and `augmentum/proxy/atp_routes.py` |
+| Fabric peering | `augmentum/fabric/` |
+| Connect calls and threads | `augmentum/connect/` and `augmentum/calling/` |
+| Knowledge packs | `augmentum/knowledge/` |
+| Web interface | `ui/scripts/` and `ui/index.html` |
 
-Fast ways to locate things: grep the routes (`augmentum/proxy/*_routes.py`) for a
-URL, grep `augmentum/config.py` for a setting, or check a subsystem's own
-`README.md` if present (e.g. `augmentum/intent/README.md`, `augmentum/powers/README.md`).
+To find a route, search `augmentum/proxy/*_routes.py` for the URL. To find a
+setting, search `augmentum/config.py`. Many features have their own package
+under `augmentum/<name>/`.
 
-## Making changes correctly
+## Change rules
 
-`CLAUDE.md` is the source of truth for conventions. The essentials:
+- Every user-owned table has a `user_id` column. Every store method that reads
+  or writes user data takes a keyword-only `user_id` argument and scopes the
+  query when it is set. Route handlers pass `request.scope.get("user").id`.
+- Persist data on the server. Browser local storage is only a cache.
+- A new table needs a numbered migration in `augmentum/state/migrations/`.
+- A new route module must be registered in `augmentum/proxy/server.py`.
+- A new setting must be added to `augmentum/config.py` and registered for the
+  web interface in `augmentum/proxy/config_routes.py`.
+- Settings are stored in `app_settings` for install-wide values and
+  `user_settings` for per-user values through `SettingsStore`.
+- Python uses `from __future__ import annotations` and must pass ruff. The web
+  interface uses plain ES modules without a framework.
+- Do not silently choose a model, provider, or voice for the user. Expose the
+  choice.
+- Check the full path of a change. Routes, storage, the web interface, and the
+  companion can all depend on the same code.
 
-- **Multi-tenant:** every user-scoped table has a `user_id` column; every CRUD
-  function takes `*, user_id: str = ""`; routes pass
-  `request.scope.get("user").id`. New tables/features must follow this.
-- **Persistence is server-side** (SQLite); a new table needs a migration file in
-  `augmentum/state/migrations/`. localStorage is a cache only.
-- **New route file →** register its router in `server.py`. **New setting →** add
-  to `config.py` and `config_routes.py`.
-- **Verify wide:** the surface is highly interconnected — a change in one place
-  routinely affects others; check the whole relevant path, not one file.
-- **Fix the class, not the symptom**, and **never auto-select** on the user's
-  behalf (models/providers/voices) — surface the choice.
-- Python is ruff-compliant with `from __future__ import annotations`; JS is
-  framework-free ES modules.
+## Tests and lint
 
-Run tests with `python -m pytest tests/ -x` (from a venv, `pip install -e ".[dev]"`),
-lint with `ruff check augmentum/`.
+```bash
+python -m pytest tests/ -x
+ruff check augmentum/
+```
 
-## Answering user questions about Augmentum
+Some tests need a running server, Docker, a model, or external services. Report
+which tests could not run instead of treating an unavailable service as a code
+failure. The project is a beta and the test suite does not replace a real
+deployment check.
 
-- **"What can it do?"** → the README's "What it can do" section + `docs/README.md`.
-- **"How do I use X?"** → the matching guide in `docs/` (coder, companion, voice,
-  discover, powers, knowledge packs, connect…).
-- **"How does X work internally?"** → the subsystem package under `augmentum/<X>/`
-  and the relevant "Architecture Patterns" section in `CLAUDE.md`.
-- **Status/maturity:** this is a single-developer, self-tested beta that hasn't
-  had external peer review — be honest about that; don't imply production-grade.
+## Answering questions about Augmentum
+
+- For features, start with the [README](README.md) and
+  [docs/README.md](docs/README.md).
+- For internals, read the subsystem package under `augmentum/<name>/` and the
+  matching section in [docs/subsystems.md](docs/subsystems.md).
+- For API questions, read [docs/external-api.md](docs/external-api.md).
+- Be direct about maturity. Augmentum is developed and self-tested by its
+  author, has not had an external security audit, and some features are opt-in
+  beta.
