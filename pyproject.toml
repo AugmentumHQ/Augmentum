@@ -126,7 +126,7 @@ image-cpu = [
 image = [
     "augmentum[image-cpu]",
     "xformers>=0.0.28",
-    "bitsandbytes>=0.43.0",
+    "bitsandbytes>=0.50.2",
 ]
 dev = [
     # CPU-friendly subset — keeps pip install -e .[dev] working on hosts
