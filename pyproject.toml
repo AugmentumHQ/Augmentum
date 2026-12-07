@@ -67,7 +67,7 @@ dependencies = [
     # no new transitive deps; verified with a full CPU image build.
     "moonshine-voice>=0.0.44",
     "transformers>=4.36.0",
-    "kokoro-onnx>=0.4.0",
+    "kokoro-onnx>=0.6.1",
     "phonemizer-fork>=3.3.0",  # espeak-ng G2P; usually already pulled via kokoro-onnx/misaki
     "espeakng-loader>=0.2.4",  # bundled espeak-ng lib+data — no system install needed
     "qrcode>=7.4.0",  # SVG factory used by /api/cast/pair/qr/ — no extras (no PIL)
