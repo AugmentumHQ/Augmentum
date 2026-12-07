@@ -13,7 +13,7 @@ FROM ${LLAMA_SERVER_IMAGE} AS llama-builder
 # ``scripts/upgrade_base_images.sh`` — that script pulls the latest
 # manifest digest for each pinned tag and rewrites these lines so the
 # diff is auditable.
-FROM python:3.11-slim-bookworm@sha256:8dca233de9f3d9bb410665f00a4da6dd06f331083137e0e98ccf227236fcc438
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c
 
 WORKDIR /app
 
